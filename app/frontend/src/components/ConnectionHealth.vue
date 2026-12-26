@@ -193,16 +193,19 @@ onUnmounted(() => stopPoll?.());
       </div>
     </div>
 
-    <div v-if="stats?.meetStray?.length" class="parked meet-stray">
-      <span class="label">Google Meet media outside the Meet group</span>
+    <div v-if="stats?.callStray?.length" class="parked call-stray">
+      <span class="label">Call media through the proxy</span>
       <span class="muted">
-        Google sent call media to these ranges, which aren't in "Google Meet media (direct)", so it
-        went through the proxy. If calls are slow, add the range as a direct rule.
+        This call media went through a proxy instead of leaving direct, and calls through a proxy
+        without UDP lag. Google Meet: the range isn't in "Google Meet media (direct)"; add it as a
+        direct rule. Microsoft Teams: a rule still routes it; apply "Microsoft Teams media (direct)",
+        or switch that rule to direct.
       </span>
       <div class="parked-list">
-        <span v-for="m in stats.meetStray" :key="m.prefix" class="pill"
-              :title="`last: ${m.ip}:${m.port} · ${m.flows} flow(s) in the last 24 h`">
-          <code>{{ m.prefix }}</code> <span class="muted">· {{ m.flows }}× · {{ fmtTime(m.lastSeen, { hour: '2-digit', minute: '2-digit' }) }}</span>
+        <span v-for="c in stats.callStray" :key="c.service + '|' + c.dest" class="pill"
+              :title="`last: ${c.addr} · ${c.flows} flow(s) in the last 24 h`">
+          <span class="muted">{{ c.service === 'teams' ? 'Teams' : 'Meet' }}</span>
+          <code>{{ c.dest }}</code> <span class="muted">· {{ c.flows }}× · {{ fmtTime(c.lastSeen, { hour: '2-digit', minute: '2-digit' }) }}</span>
         </span>
       </div>
     </div>
@@ -261,7 +264,7 @@ onUnmounted(() => stopPoll?.());
 }
 .parked { margin: 10px 0 0; }
 .parked-list { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
-.meet-stray .label { color: var(--warn); }
+.call-stray .label { color: var(--warn); }
 .cause strong { font-variant-numeric: tabular-nums; }
 .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .pill {

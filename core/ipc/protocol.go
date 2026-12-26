@@ -267,17 +267,18 @@ type HealthStatsDTO struct {
 	XrayLiveApplies int             `json:"xrayLiveApplies"` // config changes applied without restart
 	ParkedNodes     []ParkedNodeDTO `json:"parkedNodes"`
 
-	// MeetStray lists address ranges Google Meet sent media to that are
-	// outside the google-meet group, over the last 24 hours. Such media
-	// goes through the proxy even with google-meet applied as direct.
-	MeetStray []MeetStrayDTO `json:"meetStray"`
+	// CallStray lists call media (Google Meet, Microsoft Teams) that went
+	// through a proxy over the last 24 hours although it should leave
+	// direct: Meet media outside the google-meet group's ranges, or Teams
+	// media a rule still routes.
+	CallStray []CallStrayDTO `json:"callStray"`
 }
 
-// MeetStrayDTO is one /24 Meet media went to outside the published list.
-type MeetStrayDTO struct {
-	Prefix   string `json:"prefix"` // e.g. "74.125.251.0/24"
-	IP       string `json:"ip"`     // last address seen in it
-	Port     int    `json:"port"`
+// CallStrayDTO is one destination call media went through a proxy to.
+type CallStrayDTO struct {
+	Service  string `json:"service"` // "meet" or "teams"
+	Dest     string `json:"dest"`    // a /24 range, or a Teams relay name
+	Addr     string `json:"addr"`    // last destination seen, host:port
 	Flows    int    `json:"flows"`
 	LastSeen string `json:"lastSeen"` // RFC3339
 }

@@ -215,6 +215,21 @@ func KnownGroups() []Group {
 			Icon:          svgBranded("M", "#00ac47", "#ffffff", "#ffffff"),
 		},
 		{
+			Key:         "teams-media",
+			DisplayName: "Microsoft Teams media (direct)",
+			Description: "Teams' audio and video: the media relays by name and the address ranges Microsoft publishes for Teams media. Apply it as direct: the call's media then leaves on your own connection over UDP, while sign-in, chat and the Teams app stay on whatever routes Microsoft. Media sent through a proxy that can't carry UDP falls back to TCP inside the tunnel, which is what makes calls lag and freeze. The Health tab warns when Teams media still goes through a proxy.",
+			// learn.microsoft.com/microsoft-365/enterprise/urls-and-ip-address-ranges
+			// (ID 11, "Optimize": UDP 3478-3481 to these ranges). The relays
+			// are named in the call setup and resolved through DNS, so the
+			// names are what decide the route; the ranges cover media to raw
+			// addresses from the SDP. Before webrtc and microsoft in this list
+			// so usage attribution credits relay traffic to Teams. IPv4 only,
+			// like google-meet: 2603:1063::/38 is left out.
+			Patterns:      append(append([]string{}, TeamsRelayPatterns...), TeamsMediaRanges...),
+			DefaultAction: "allow",
+			Icon:          svgBranded("T", "#5059c9", "#ffffff", "#ffffff"),
+		},
+		{
 			Key:         "google-media",
 			DisplayName: "Google Media (Meet / WebRTC)",
 			Description: "Google Meet, WebRTC and QUIC media endpoints. These are dialed by raw IP straight out of the SDP — no DNS query is ever made for them, so the domain patterns in the Google groups cannot catch them. Auto-refreshed from Google's published range list.",
@@ -2788,6 +2803,21 @@ var GoogleMeetMediaRanges = []string{
 	"74.125.247.128/32",
 	"74.125.250.0/24",
 	"142.250.82.0/24",
+}
+
+// TeamsRelayPatterns are the names of Microsoft Teams' media relays
+// (Transport Relays). Teams moved them from relay.teams.microsoft.com to
+// relay.teams.cloud.microsoft; both are in use.
+var TeamsRelayPatterns = []string{
+	"*.relay.teams.microsoft.com",
+	"*.relay.teams.cloud.microsoft",
+}
+
+// TeamsMediaRanges is what Microsoft publishes as Teams media ranges
+// (Microsoft 365 endpoints, ID 11).
+var TeamsMediaRanges = []string{
+	"52.112.0.0/14",
+	"52.122.0.0/15",
 }
 
 // GoogleMeetMediaPort reports whether port is one Meet sends media to:

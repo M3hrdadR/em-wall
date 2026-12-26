@@ -9,37 +9,39 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ehsan/em-wall/core/ipc"
 	"github.com/ehsan/em-wall/core/routing"
 	"github.com/ehsan/em-wall/core/rules"
 )
 
-func TestMeetWatch_RecordsOnlyMeetMediaOutsideTheList(t *testing.T) {
+func TestCallWatch_MeetRecordsOnlyMediaOutsideTheList(t *testing.T) {
 	var logs []string
-	w := newMeetWatch(func(f string, a ...any) { logs = append(logs, f) })
+	w := newCallWatch(func(f string, a ...any) { logs = append(logs, f) })
 	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
 	w.now = func() time.Time { return now }
 
-	w.observe(net.ParseIP("74.125.250.129"), 19305) // published range: ignored
-	w.observe(net.ParseIP("142.250.82.208"), 3478)  // published range: ignored
-	w.observe(net.ParseIP("74.125.251.7"), 443)     // not a media port
-	w.observe(net.ParseIP("1.2.3.4"), 3478)         // not Google: any STUN server uses 3478
-	w.observe(net.ParseIP("2001:4860::1"), 19302)   // IPv6 never reaches the proxy
+	w.observe(net.ParseIP("74.125.250.129"), "", 19305)              // published range: ignored
+	w.observe(net.ParseIP("142.250.82.208"), "142.250.82.208", 3478) // bare address as host: still raw-IP
+	w.observe(net.ParseIP("74.125.251.7"), "", 443)                  // not a media port
+	w.observe(net.ParseIP("1.2.3.4"), "", 3478)                      // not Google: any STUN server uses 3478
+	w.observe(net.ParseIP("2001:4860::1"), "", 19302)                // IPv6 never reaches the proxy
+	w.observe(net.ParseIP("198.18.0.5"), "stun.l.google.com", 19302) // named: not Meet's SDP media
 	if got := w.snapshot(); len(got) != 0 {
 		t.Fatalf("nothing should be recorded, got %+v", got)
 	}
 
-	w.observe(net.ParseIP("74.125.251.7"), 19305)
-	w.observe(net.ParseIP("74.125.251.9"), 3478)
+	w.observe(net.ParseIP("74.125.251.7"), "", 19305)
+	w.observe(net.ParseIP("74.125.251.9"), "", 3478)
 	now = now.Add(time.Minute)
-	w.observe(net.ParseIP("173.194.10.1"), 19302)
+	w.observe(net.ParseIP("173.194.10.1"), "", 19302)
 	got := w.snapshot()
 	if len(got) != 2 {
 		t.Fatalf("want two /24s, got %+v", got)
 	}
-	if got[0].Prefix != "173.194.10.0/24" || got[1].Prefix != "74.125.251.0/24" {
+	if got[0].Dest != "173.194.10.0/24" || got[1].Dest != "74.125.251.0/24" {
 		t.Errorf("want most recent first, got %+v", got)
 	}
-	if got[1].Flows != 2 || got[1].IP != "74.125.251.9" || got[1].Port != 3478 {
+	if got[1].Service != "meet" || got[1].Flows != 2 || got[1].Addr != "74.125.251.9:3478" {
 		t.Errorf("74.125.251.0/24 record wrong: %+v", got[1])
 	}
 	if len(logs) != 2 {
@@ -50,10 +52,52 @@ func TestMeetWatch_RecordsOnlyMeetMediaOutsideTheList(t *testing.T) {
 	if got := w.snapshot(); len(got) != 0 {
 		t.Errorf("records past retention must go, got %+v", got)
 	}
-	var nilWatch *meetWatch
-	nilWatch.observe(net.ParseIP("74.125.251.7"), 19305)
+	var nilWatch *callWatch
+	nilWatch.observe(net.ParseIP("74.125.251.7"), "", 19305)
 	if s := nilWatch.snapshot(); s == nil || len(s) != 0 {
 		t.Error("nil watch must be inert and snapshot to an empty list")
+	}
+}
+
+func TestCallWatch_TeamsRecordsRelaysAndMediaRangesThroughTheProxy(t *testing.T) {
+	var logs []string
+	w := newCallWatch(func(f string, a ...any) { logs = append(logs, f) })
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	w.now = func() time.Time { return now }
+
+	w.observe(net.ParseIP("198.18.0.9"), "teams.microsoft.com", 443)        // signaling, not media
+	w.observe(net.ParseIP("198.18.0.9"), "config.teams.microsoft.com", 443) // not a relay
+	w.observe(net.ParseIP("52.124.0.1"), "", 3478)                          // outside Teams ranges
+	if got := w.snapshot(); len(got) != 0 {
+		t.Fatalf("nothing should be recorded, got %+v", got)
+	}
+
+	fake := net.ParseIP("198.18.0.10")
+	w.observe(fake, "gateway-world.az.relay.teams.cloud.microsoft", 3478)
+	w.observe(fake, "gateway-world.az.relay.teams.cloud.microsoft", 443) // TCP fallback is media too
+	now = now.Add(time.Minute)
+	w.observe(fake, "worldaz.relay.teams.microsoft.com", 3479)
+	now = now.Add(time.Minute)
+	w.observe(net.ParseIP("52.113.4.20"), "", 3480)
+
+	got := w.snapshot()
+	if len(got) != 3 {
+		t.Fatalf("want three destinations, got %+v", got)
+	}
+	want := []ipc.CallStrayDTO{
+		{Service: "teams", Dest: "52.113.4.0/24", Addr: "52.113.4.20:3480", Flows: 1},
+		{Service: "teams", Dest: "worldaz.relay.teams.microsoft.com", Addr: "worldaz.relay.teams.microsoft.com:3479", Flows: 1},
+		{Service: "teams", Dest: "gateway-world.az.relay.teams.cloud.microsoft", Addr: "gateway-world.az.relay.teams.cloud.microsoft:443", Flows: 2},
+	}
+	for i := range want {
+		g := got[i]
+		g.LastSeen = ""
+		if g != want[i] {
+			t.Errorf("record %d: got %+v, want %+v", i, g, want[i])
+		}
+	}
+	if len(logs) != 3 {
+		t.Errorf("want one log line per destination, got %d", len(logs))
 	}
 }
 

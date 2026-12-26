@@ -67,6 +67,7 @@ var categories = map[string]string{
 	"google":       CategoryPlatform,
 	"google-meet":  CategoryPlatform,
 	"google-media": CategoryPlatform,
+	"teams-media":  CategoryPlatform,
 	"webrtc":       CategoryPlatform,
 	"microsoft":    CategoryPlatform,
 	"apple":        CategoryPlatform,
